@@ -40,8 +40,9 @@ jobs:
       - name: Run cargo-machete
         run: cargo machete
 
-  build-and-test:
+  test:
     strategy:
+      fail-fast: false
       matrix:
         os: [ ubuntu-latest, windows-latest, macos-latest ]
     runs-on: ${{ matrix.os }}
@@ -52,3 +53,13 @@ jobs:
         run: cargo build --verbose
       - name: Run tests
         run: cargo test --verbose
+
+  # The branch protection requires a check of this name, which a matrix does not provide.
+  build-and-test:
+    needs: test
+    if: always()
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check the results of all platforms
+        run: test "${{ needs.test.result }}" = success
