@@ -1,0 +1,110 @@
+# block 0
+f047d89deaeaeaea1b0153f02b0153f71b0154373f3540d70f6be4040a137b1c
+416c696369613b536d6974683b463b3b536f6d65204f7269656e74656572696e
+6720436c75623b616c696369612e736d406578616d706c652e6f72673b2b3130
+303030303030303030303b3b3b3b49737261656c3beeeeeeeeeeeeeeeeeeeeee
+# block 1
+eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+# block 2
+eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+# block 3
+f047d89deaeaeaea1b0153f02b0153f71b0154373f3540d70f6be4040a137b1c
+416c696369613b536d6974683b463b3b536f6d65204f7269656e74656572696e
+6720436c75623b616c696369612e736d406578616d706c652e6f72673b2b3130
+303030303030303030303b3b3b3b49737261656c3beeeeeeeeeeeeeeeeeeeeee
+# block 4
+2b3f53f92b4353fa2b3f53f92b4353fa2b3f53f92b4353fa2b3f53f92b4353fa
+2b3f53f92b4353fa2b3f53f92b4353fa2b3f53f92b4353fa2b3f53f92b4353fa
+2b3f53f92b4353fa2b3f53f92b4353fa2b3f53f92b4353fa2b3f53f92b4353fa
+2b3f53f92b4353fa2b3f53f92b4353fa2b3f53f92b4353fa2b3f53f92b4353fa
+# block 5
+2b3f53f92b4353fa2b3f53f92b4353fa2b3f53f92b4353fa2b3f53f92b4353fa
+2b3f53f92b4353fa2b3f53f92b4353fa2b3f53f92b4353fa2b3f53f92b435419
+2b3f54192b4354192b3f54192b4354192b3f54192b4354192b3f54192b435419
+2b3f54192b4354192b3f54192b4354192b3f54192b4354192b3f54192b435419
+# block 6
+eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+# block 7
+eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+---
+number: 7070724
+type: Si10
+check: 17:58:08 Fri week 2 code 1
+start: 17:58:15 Fri week 3 code 1
+finish: 17:59:19 Fri week 2 code 1
+punch: 17:58:17 Fri week 3 code 63
+punch: 17:58:18 Fri week 3 code 67
+punch: 17:58:17 Fri week 3 code 63
+punch: 17:58:18 Fri week 3 code 67
+punch: 17:58:17 Fri week 3 code 63
+punch: 17:58:18 Fri week 3 code 67
+punch: 17:58:17 Fri week 3 code 63
+punch: 17:58:18 Fri week 3 code 67
+punch: 17:58:17 Fri week 3 code 63
+punch: 17:58:18 Fri week 3 code 67
+punch: 17:58:17 Fri week 3 code 63
+punch: 17:58:18 Fri week 3 code 67
+punch: 17:58:17 Fri week 3 code 63
+punch: 17:58:18 Fri week 3 code 67
+punch: 17:58:17 Fri week 3 code 63
+punch: 17:58:18 Fri week 3 code 67
+punch: 17:58:17 Fri week 3 code 63
+punch: 17:58:18 Fri week 3 code 67
+punch: 17:58:17 Fri week 3 code 63
+punch: 17:58:18 Fri week 3 code 67
+punch: 17:58:17 Fri week 3 code 63
+punch: 17:58:18 Fri week 3 code 67
+punch: 17:58:17 Fri week 3 code 63
+punch: 17:58:18 Fri week 3 code 67
+punch: 17:58:17 Fri week 3 code 63
+punch: 17:58:18 Fri week 3 code 67
+punch: 17:58:17 Fri week 3 code 63
+punch: 17:58:18 Fri week 3 code 67
+punch: 17:58:17 Fri week 3 code 63
+punch: 17:58:18 Fri week 3 code 67
+punch: 17:58:17 Fri week 3 code 63
+punch: 17:58:18 Fri week 3 code 67
+punch: 17:58:17 Fri week 3 code 63
+punch: 17:58:18 Fri week 3 code 67
+punch: 17:58:17 Fri week 3 code 63
+punch: 17:58:18 Fri week 3 code 67
+punch: 17:58:17 Fri week 3 code 63
+punch: 17:58:18 Fri week 3 code 67
+punch: 17:58:17 Fri week 3 code 63
+punch: 17:58:18 Fri week 3 code 67
+punch: 17:58:17 Fri week 3 code 63
+punch: 17:58:18 Fri week 3 code 67
+punch: 17:58:17 Fri week 3 code 63
+punch: 17:58:18 Fri week 3 code 67
+punch: 17:58:17 Fri week 3 code 63
+punch: 17:58:18 Fri week 3 code 67
+punch: 17:58:17 Fri week 3 code 63
+punch: 17:58:49 Fri week 3 code 67
+punch: 17:58:49 Fri week 3 code 63
+punch: 17:58:49 Fri week 3 code 67
+punch: 17:58:49 Fri week 3 code 63
+punch: 17:58:49 Fri week 3 code 67
+punch: 17:58:49 Fri week 3 code 63
+punch: 17:58:49 Fri week 3 code 67
+punch: 17:58:49 Fri week 3 code 63
+punch: 17:58:49 Fri week 3 code 67
+punch: 17:58:49 Fri week 3 code 63
+punch: 17:58:49 Fri week 3 code 67
+punch: 17:58:49 Fri week 3 code 63
+punch: 17:58:49 Fri week 3 code 67
+punch: 17:58:49 Fri week 3 code 63
+punch: 17:58:49 Fri week 3 code 67
+punch: 17:58:49 Fri week 3 code 63
+punch: 17:58:49 Fri week 3 code 67

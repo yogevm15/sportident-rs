@@ -12,9 +12,9 @@ env:
 jobs:
 
   lints:
-      runs-on: ubuntu-latest
-  
-      steps:
+    runs-on: ubuntu-latest
+
+    steps:
       - name: Install dependencies
         run: |
           sudo sed -i 's/azure.archive.ubuntu.com/archive.ubuntu.com/' /etc/apt/sources.list
@@ -28,23 +28,27 @@ jobs:
       - name: Run rustfmt
         run: cargo fmt --all --check
       - name: Run clippy
-        run: cargo clippy
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Run clippy with all features
+        run: cargo clippy --all-targets --all-features -- -D warnings
+      - name: Build documentation
+        run: cargo doc --no-deps
+        env:
+          RUSTDOCFLAGS: -D warnings
       - name: Run cargo-sort
         run: cargo sort -c
       - name: Run cargo-machete
         run: cargo machete
-        
+
   build-and-test:
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        os: [ ubuntu-latest, windows-latest, macos-latest ]
+    runs-on: ${{ matrix.os }}
 
     steps:
-    - name: Install dependencies
-      run: |
-          sudo sed -i 's/azure.archive.ubuntu.com/archive.ubuntu.com/' /etc/apt/sources.list
-          sudo apt-get -qq update
-          sudo apt install -qq -y libudev-dev
-    - uses: actions/checkout@v4
-    - name: Build
-      run: cargo build --verbose
-    - name: Run tests
-      run: cargo test --verbose
+      - uses: actions/checkout@v4
+      - name: Build
+        run: cargo build --verbose
+      - name: Run tests
+        run: cargo test --verbose
