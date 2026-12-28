@@ -16,7 +16,7 @@ The protocol implementation was rewritten according to the PC programmer's guide
 ### Changed
 
 - `day_of_week` and `week_counter` of all punches are optional, because an SI-Card5 does not store them.
-- `CardReadout` contains `untimed_punches`, the last punches of an SI-Card5.
+- The `time` of a `Punch` is optional. Punches without a valid time were left out before, or prevented reading the card.
 - `CardPunch::card` is optional, because punches can be caused by external triggers.
 - `CardType` and the error types are non-exhaustive, and have new variants.
 - A command that the station rejected is reported as `Error::CommandRejected`, a message of a wrong length always as
@@ -42,4 +42,6 @@ The protocol implementation was rewritten according to the PC programmer's guide
 - Fractions of a second were slightly too high, by up to a whole 4 ms.
 - Reading the owner data failed if the card contains none, or characters like "ü" in ISO 8859-1.
 - `poll_punch` failed for external triggers, and if any other message was received.
+- Letters of code page 437 in the owner data were decoded incorrectly.
+- Stations in the "beacon readout" mode were rejected.
 - `beep_until_card_removed` sends the acknowledgement as a single byte, as specified.

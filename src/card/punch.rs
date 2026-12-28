@@ -1,7 +1,6 @@
 use chrono::{NaiveTime, TimeDelta, Weekday};
 
 use crate::card::Card;
-use crate::error::DecoderError;
 
 /// The weekday of a punch.
 #[derive(Debug, PartialEq, Eq, Ord, PartialOrd, Copy, Clone, Hash)]
@@ -44,7 +43,10 @@ pub enum WeekCounter {
 #[derive(Debug, PartialEq, Eq, Ord, PartialOrd, Clone)]
 pub struct Punch {
     /// The time of day. An SI-Card5 only stores a 12-hour time, so that 15:00 is read as 03:00.
-    pub time: NaiveTime,
+    ///
+    /// It is `None` if the card contains none, or one that does not exist. This is always the case for
+    /// the punches 31 to 36 of an SI-Card5, which has no space for their times.
+    pub time: Option<NaiveTime>,
     /// The weekday. An SI-Card5 does not store it.
     pub day_of_week: Option<DayOfWeek>,
     /// The week. An SI-Card5 does not store it.
@@ -80,12 +82,13 @@ pub enum StartOrFinishPunch {
 }
 
 impl StartOrFinishPunch {
-    /// The time of day. An SI-Card5 only stores a 12-hour time, so that 15:00 is read as 03:00.
+    /// The time of day, if it is known. An SI-Card5 only stores a 12-hour time, so that 15:00 is read
+    /// as 03:00.
     #[must_use]
-    pub const fn time(&self) -> NaiveTime {
+    pub const fn time(&self) -> Option<NaiveTime> {
         match self {
             Self::Normal(punch) => punch.time,
-            Self::SubSecond(punch) => punch.time,
+            Self::SubSecond(punch) => Some(punch.time),
         }
     }
 
@@ -129,95 +132,120 @@ pub struct CardPunch {
     /// Where the station stored the punch in its backup memory.
     ///
     /// It increases by the size of a record with each punch until it starts over, so gaps reveal
-    /// that punches were not received.
-    pub backup_address: u32,
+    /// that punches were not received. Punches which a SIAC transmitted by radio don't contain it.
+    pub backup_address: Option<u32>,
 }
 
 const HALF_DAY_SECONDS: u16 = 12 * 60 * 60;
 
-/// Decodes the seconds since midnight or noon. Unused records contain no time.
-pub fn decode_half_day_time(data: [u8; 2]) -> Result<Option<NaiveTime>, DecoderError> {
-    const EMPTY: u16 = 0xeeee;
+/// Decodes the seconds since midnight or noon, unless there are none or too many.
+pub fn decode_half_day_time(data: [u8; 2]) -> Option<NaiveTime> {
+    let seconds = u16::from_be_bytes(data);
+    (seconds < HALF_DAY_SECONDS)
+        .then(|| NaiveTime::from_num_seconds_from_midnight_opt(seconds.into(), 0))
+        .flatten()
+}
 
-    match u16::from_be_bytes(data) {
-        EMPTY => Ok(None),
-        seconds if seconds < HALF_DAY_SECONDS => Ok(NaiveTime::from_num_seconds_from_midnight_opt(
-            seconds.into(),
-            0,
-        )),
-        seconds => Err(DecoderError::InvalidPunchTime(seconds)),
+/// Whether a record was never written, or cleared.
+fn is_empty(record: &[u8]) -> bool {
+    // Zeros would be a punch at the code number 0, which does not exist.
+    [0xee, 0xff, 0x00]
+        .iter()
+        .any(|empty| record.iter().all(|byte| byte == empty))
+}
+
+/// Decodes the time of a record `[date, code or subseconds, time high, time low]`.
+fn decode_time([date, _, time_high, time_low]: [u8; 4]) -> Option<NaiveTime> {
+    let time = decode_half_day_time([time_high, time_low])?;
+    Some(if date & 1 == 1 {
+        time + TimeDelta::seconds(HALF_DAY_SECONDS.into())
+    } else {
+        time
+    })
+}
+
+const fn decode_day_of_week(date: u8) -> Option<DayOfWeek> {
+    match date >> 1 & 0b111 {
+        0 => Some(DayOfWeek::Sunday),
+        1 => Some(DayOfWeek::Monday),
+        2 => Some(DayOfWeek::Tuesday),
+        3 => Some(DayOfWeek::Wednesday),
+        4 => Some(DayOfWeek::Thursday),
+        5 => Some(DayOfWeek::Friday),
+        6 => Some(DayOfWeek::Saturday),
+        _ => None,
     }
 }
 
-/// What all four byte records have in common: `[date, code or subseconds, time high, time low]`.
-struct Timestamp {
-    time: NaiveTime,
-    day_of_week: Option<DayOfWeek>,
-    week_counter: Option<WeekCounter>,
-}
-
-impl Timestamp {
-    fn decode([date, _, time_high, time_low]: [u8; 4]) -> Result<Option<Self>, DecoderError> {
-        let Some(mut time) = decode_half_day_time([time_high, time_low])? else {
-            return Ok(None);
-        };
-        if date & 1 == 1 {
-            time += TimeDelta::seconds(HALF_DAY_SECONDS.into());
-        }
-
-        Ok(Some(Self {
-            time,
-            day_of_week: match date >> 1 & 0b111 {
-                0 => Some(DayOfWeek::Sunday),
-                1 => Some(DayOfWeek::Monday),
-                2 => Some(DayOfWeek::Tuesday),
-                3 => Some(DayOfWeek::Wednesday),
-                4 => Some(DayOfWeek::Thursday),
-                5 => Some(DayOfWeek::Friday),
-                6 => Some(DayOfWeek::Saturday),
-                _ => None,
-            },
-            week_counter: Some(match date >> 4 & 0b11 {
-                0 => WeekCounter::First,
-                1 => WeekCounter::Second,
-                2 => WeekCounter::Third,
-                _ => WeekCounter::Fourth,
-            }),
-        }))
+const fn decode_week_counter(date: u8) -> WeekCounter {
+    match date >> 4 & 0b11 {
+        0 => WeekCounter::First,
+        1 => WeekCounter::Second,
+        2 => WeekCounter::Third,
+        _ => WeekCounter::Fourth,
     }
 }
 
 impl Punch {
-    pub(crate) fn decode(data: [u8; 4]) -> Result<Option<Self>, DecoderError> {
-        Ok(Timestamp::decode(data)?.map(|timestamp| Self {
-            time: timestamp.time,
-            day_of_week: timestamp.day_of_week,
-            week_counter: timestamp.week_counter,
+    /// Decodes a record, unless it is empty.
+    pub(crate) fn decode(data: [u8; 4]) -> Option<Self> {
+        if is_empty(&data) {
+            return None;
+        }
+
+        let time = decode_time(data);
+        Some(Self {
+            time,
+            // Without a valid time, the date can't be trusted either.
+            day_of_week: time.and_then(|_| decode_day_of_week(data[0])),
+            week_counter: time.map(|_| decode_week_counter(data[0])),
             code: u16::from(data[0] >> 6) << 8 | u16::from(data[1]),
-        }))
+        })
+    }
+
+    /// Decodes a record of an SI-Card5, unless it is empty.
+    pub(crate) fn decode_si5([code, time_high, time_low]: [u8; 3]) -> Option<Self> {
+        (!is_empty(&[code, time_high, time_low])).then(|| Self {
+            time: decode_half_day_time([time_high, time_low]),
+            ..Self::untimed(code)
+        })
+    }
+
+    /// A punch of which an SI-Card5 only contains the code number.
+    pub(crate) const fn untimed(code: u8) -> Self {
+        Self {
+            time: None,
+            day_of_week: None,
+            week_counter: None,
+            code: code as u16,
+        }
     }
 }
 
 impl SubSecondPunch {
-    pub(crate) fn decode(data: [u8; 4]) -> Result<Option<Self>, DecoderError> {
+    /// Decodes a record, unless it does not contain a valid time.
+    pub(crate) fn decode(data: [u8; 4]) -> Option<Self> {
         const NANOSECONDS_PER_TICK: i64 = 1_000_000_000 / 256;
 
-        Ok(Timestamp::decode(data)?.map(|timestamp| Self {
-            time: timestamp.time
+        Some(Self {
+            time: decode_time(data)?
                 + TimeDelta::nanoseconds(i64::from(data[1]) * NANOSECONDS_PER_TICK),
-            day_of_week: timestamp.day_of_week,
-            week_counter: timestamp.week_counter,
-        }))
+            day_of_week: decode_day_of_week(data[0]),
+            week_counter: Some(decode_week_counter(data[0])),
+        })
     }
 }
 
 impl StartOrFinishPunch {
-    pub(crate) fn decode(data: [u8; 4]) -> Result<Option<Self>, DecoderError> {
-        Ok(if data[0] & 0b1000_0000 == 0 {
-            Punch::decode(data)?.map(Self::Normal)
+    /// Decodes a record, unless it is empty.
+    pub(crate) fn decode(data: [u8; 4]) -> Option<Self> {
+        if is_empty(&data) {
+            None
+        } else if data[0] & 0b1000_0000 == 0 {
+            Punch::decode(data).map(Self::Normal)
         } else {
-            SubSecondPunch::decode(data)?.map(Self::SubSecond)
-        })
+            SubSecondPunch::decode(data).map(Self::SubSecond)
+        }
     }
 }
 
@@ -237,19 +265,19 @@ mod tests {
             (6, Some(DayOfWeek::Saturday)),
             (7, None),
         ] {
-            let punch = Punch::decode([value << 1, 31, 0, 0]).unwrap().unwrap();
+            let punch = Punch::decode([value << 1, 31, 0, 0]).unwrap();
             assert_eq!(punch.day_of_week, day_of_week, "{value}");
         }
     }
 
     #[test]
     fn code_above_255() {
-        let punch = Punch::decode([0b1101_0111, 0xff, 0xa8, 0xbf]).unwrap();
+        let punch = Punch::decode([0b1101_0111, 0xff, 0xa8, 0xbf]);
 
         assert_eq!(
             punch,
             Some(Punch {
-                time: NaiveTime::from_hms_opt(23, 59, 59).unwrap(),
+                time: NaiveTime::from_hms_opt(23, 59, 59),
                 day_of_week: Some(DayOfWeek::Wednesday),
                 week_counter: Some(WeekCounter::Second),
                 code: 1023,
@@ -261,7 +289,7 @@ mod tests {
     fn subseconds_are_exact() {
         let time = |ticks| {
             let punch = SubSecondPunch::decode([0b1000_0000, ticks, 0, 1]);
-            punch.unwrap().unwrap().time
+            punch.unwrap().time
         };
 
         assert_eq!(
@@ -275,11 +303,20 @@ mod tests {
     }
 
     #[test]
-    fn invalid_time() {
-        assert_eq!(
-            Punch::decode([0, 31, 0xa8, 0xc0]),
-            Err(DecoderError::InvalidPunchTime(43200))
-        );
-        assert_eq!(Punch::decode([0xee; 4]), Ok(None));
+    fn invalid_or_missing_time() {
+        for data in [[0x02, 110, 0xa8, 0xc0], [0x35, 110, 0xee, 0xee]] {
+            let punch = Punch::decode(data).unwrap();
+            assert_eq!(punch, Punch::untimed(110));
+        }
+        assert_eq!(SubSecondPunch::decode([0x82, 0, 0xa8, 0xc0]), None);
+    }
+
+    #[test]
+    fn empty_records() {
+        for empty in [0xee, 0xff, 0x00] {
+            assert_eq!(Punch::decode([empty; 4]), None);
+            assert_eq!(StartOrFinishPunch::decode([empty; 4]), None);
+            assert_eq!(Punch::decode_si5([empty; 3]), None);
+        }
     }
 }

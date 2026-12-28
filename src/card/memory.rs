@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use crate::card::{Card, CardType};
-use crate::error::{DecoderError, Error};
+use crate::error::Error;
 use crate::protocol::{Block, BLOCK_SIZE};
 
 const MAX_BLOCKS: usize = 8;
@@ -14,7 +14,7 @@ pub trait CardContent: Sized {
     /// The blocks that have to be read, depending on the first one, which is always available.
     fn required_blocks(card_type: CardType, first_block: &Block) -> BTreeSet<u8>;
 
-    fn decode(memory: &CardMemory) -> Result<Self, DecoderError>;
+    fn decode(memory: &CardMemory) -> Self;
 }
 
 impl<A: CardContent, B: CardContent> CardContent for (A, B) {
@@ -24,8 +24,8 @@ impl<A: CardContent, B: CardContent> CardContent for (A, B) {
         blocks
     }
 
-    fn decode(memory: &CardMemory) -> Result<Self, DecoderError> {
-        Ok((A::decode(memory)?, B::decode(memory)?))
+    fn decode(memory: &CardMemory) -> Self {
+        (A::decode(memory), B::decode(memory))
     }
 }
 

@@ -3,7 +3,6 @@ use std::collections::BTreeSet;
 use crate::card::memory::{CardContent, CardMemory};
 use crate::card::punch::decode_half_day_time;
 use crate::card::{CardType, Punch, StartOrFinishPunch, SubSecondPunch};
-use crate::error::DecoderError;
 use crate::protocol::{Block, BLOCK_SIZE};
 
 /// The punches stored on a card.
@@ -23,10 +22,6 @@ pub struct CardReadout {
     pub check: Option<Punch>,
     /// The punches at the controls, in the order in which they were made.
     pub punches: Vec<Punch>,
-    /// The code numbers of the punches 31 to 36 of an SI-Card5, which has no space for their times.
-    ///
-    /// They follow after [`punches`](Self::punches). Other cards never contain any.
-    pub untimed_punches: Vec<u16>,
 }
 
 impl CardContent for CardReadout {
@@ -42,7 +37,7 @@ impl CardContent for CardReadout {
             .collect()
     }
 
-    fn decode(memory: &CardMemory) -> Result<Self, DecoderError> {
+    fn decode(memory: &CardMemory) -> Self {
         Layout::new(memory.card.card_type)
             .map_or_else(|| decode_si5(memory), |layout| layout.decode(memory))
     }
@@ -116,24 +111,21 @@ impl Layout {
         }
     }
 
-    fn decode(&self, memory: &CardMemory) -> Result<CardReadout, DecoderError> {
-        Ok(CardReadout {
+    fn decode(&self, memory: &CardMemory) -> CardReadout {
+        CardReadout {
             card_number: memory.card.number,
             card_type: memory.card.card_type,
-            start: StartOrFinishPunch::decode(memory.array(self.start))?,
-            finish: StartOrFinishPunch::decode(memory.array(self.finish))?,
-            check: Punch::decode(memory.array(self.check))?,
+            start: StartOrFinishPunch::decode(memory.array(self.start)),
+            finish: StartOrFinishPunch::decode(memory.array(self.finish)),
+            check: Punch::decode(memory.array(self.check)),
             punches: (0..self.punch_count(memory.bytes()))
-                .filter_map(|index| {
-                    Punch::decode(memory.array(self.punch_offset(index))).transpose()
-                })
-                .collect::<Result<_, _>>()?,
-            untimed_punches: Vec::new(),
-        })
+                .filter_map(|index| Punch::decode(memory.array(self.punch_offset(index))))
+                .collect(),
+        }
     }
 }
 
-fn decode_si5(memory: &CardMemory) -> Result<CardReadout, DecoderError> {
+fn decode_si5(memory: &CardMemory) -> CardReadout {
     const START: usize = 19;
     const FINISH: usize = 21;
     const NEXT_PUNCH: usize = 23;
@@ -145,13 +137,13 @@ fn decode_si5(memory: &CardMemory) -> Result<CardReadout, DecoderError> {
     const MAX_UNTIMED_PUNCHES: usize = 6;
 
     let start_or_finish = |offset| {
-        Ok(decode_half_day_time(memory.array(offset))?.map(|time| {
+        decode_half_day_time(memory.array(offset)).map(|time| {
             StartOrFinishPunch::SubSecond(SubSecondPunch {
                 time,
                 day_of_week: None,
                 week_counter: None,
             })
-        }))
+        })
     };
 
     // The card stores the number of the next punch, starting at one.
@@ -159,28 +151,21 @@ fn decode_si5(memory: &CardMemory) -> Result<CardReadout, DecoderError> {
         .saturating_sub(1)
         .min(MAX_TIMED_PUNCHES + MAX_UNTIMED_PUNCHES);
 
-    Ok(CardReadout {
+    CardReadout {
         card_number: memory.card.number,
         card_type: memory.card.card_type,
-        start: start_or_finish(START)?,
-        finish: start_or_finish(FINISH)?,
+        start: start_or_finish(START),
+        finish: start_or_finish(FINISH),
         check: None,
-        punches: (0..punch_count.min(MAX_TIMED_PUNCHES))
+        punches: (0..punch_count)
             .filter_map(|index| {
+                if let Some(row) = index.checked_sub(MAX_TIMED_PUNCHES) {
+                    let [code] = memory.array(ROWS + row * ROW_SIZE);
+                    return Some(Punch::untimed(code));
+                }
                 let row = ROWS + index / TIMED_PUNCHES_PER_ROW * ROW_SIZE;
-                let [code, time_high, time_low] =
-                    memory.array(row + 1 + index % TIMED_PUNCHES_PER_ROW * 3);
-                let time = decode_half_day_time([time_high, time_low]).transpose()?;
-                Some(time.map(|time| Punch {
-                    time,
-                    day_of_week: None,
-                    week_counter: None,
-                    code: code.into(),
-                }))
+                Punch::decode_si5(memory.array(row + 1 + index % TIMED_PUNCHES_PER_ROW * 3))
             })
-            .collect::<Result<_, _>>()?,
-        untimed_punches: (0..punch_count.saturating_sub(MAX_TIMED_PUNCHES))
-            .map(|row| memory.bytes()[ROWS + row * ROW_SIZE].into())
             .collect(),
-    })
+    }
 }

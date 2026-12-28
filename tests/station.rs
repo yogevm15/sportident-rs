@@ -6,7 +6,8 @@ use std::future::Future;
 use std::time::Duration;
 
 use common::{
-    configuration, message, Fixture, Station, ACK, AUTO_SEND, CONTROL, HANDSHAKE, NAK, READOUT,
+    configuration, encode, message, Fixture, Station, ACK, AUTO_SEND, BEACON_READOUT, CONTROL,
+    HANDSHAKE, NAK, READOUT,
 };
 use sportident::{DecoderError, Error, Model, Reader, StationMode};
 use tokio::io::AsyncReadExt;
@@ -74,6 +75,20 @@ async fn connecting_to_a_closed_port_fails() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn does_not_accept_the_wrong_mode() {
+    let (host, stream) = tokio::io::duplex(4096);
+    let mut station = Station { stream };
+
+    let (reader, ()) = tokio::join!(Reader::from_stream(host), async {
+        station.receive().await;
+        station.send(0xf0, &[0x53]).await;
+    });
+
+    let error = reader.unwrap_err();
+    assert!(matches!(error, Error::Timeout), "{error:?}");
+}
+
+#[tokio::test(start_paused = true)]
 async fn connects_while_the_station_sends_other_messages() {
     let (host, stream) = tokio::io::duplex(4096);
     let mut station = Station { stream };
@@ -109,6 +124,10 @@ async fn wrong_modes() {
     let error = reader.poll_card().await.unwrap_err();
     assert!(matches!(error, Error::NotHandshakeMode), "{error:?}");
     assert!(!error.is_recoverable());
+
+    // This is a readout station as well.
+    let (mut reader, mut station) = Station::connect(BEACON_READOUT, HANDSHAKE).await;
+    assert_usable(&mut reader, &mut station).await;
 
     // It is not documented that this can't work.
     let (mut reader, mut station) = Station::connect(READOUT, 0b001).await;
@@ -149,13 +168,13 @@ async fn messages_arrive_in_pieces() {
 
 #[tokio::test(start_paused = true)]
 async fn card_removed_while_reading() {
-    // The station either tells it, does not accept the command, or both.
+    // The station either tells it, does not accept the commands, or both.
     let removed = message(0xe7, &SI8_NUMBER.to_be_bytes());
-    for response in [
-        removed.clone(),
-        vec![NAK],
-        [&removed[..], &[NAK]].concat(),
-        [&[NAK], &removed[..]].concat(),
+    for (response, requests) in [
+        (removed.clone(), 1),
+        (vec![NAK], 3),
+        ([&removed[..], &[NAK]].concat(), 1),
+        ([&[NAK], &removed[..]].concat(), 2),
     ] {
         let (mut reader, mut station) = Station::readout().await;
         let memory = si8();
@@ -164,8 +183,10 @@ async fn card_removed_while_reading() {
             station.send(0xe8, &SI8_NUMBER.to_be_bytes()).await;
             station.expect(0xef, &[0]).await;
             station.send(0xef, &block(&memory, 0)).await;
-            station.expect(0xef, &[1]).await;
-            station.send_raw(&response).await;
+            for _ in 0..requests {
+                station.expect(0xef, &[1]).await;
+                station.send_raw(&response).await;
+            }
         });
 
         let error = readout.unwrap_err();
@@ -209,6 +230,28 @@ async fn next_card_inserted_while_reading() {
         station.expect_silence()
     );
     readout.unwrap_err();
+}
+
+#[tokio::test(start_paused = true)]
+async fn harmless_messages_while_reading() {
+    let (mut reader, mut station) = Station::readout().await;
+    let memory = pcard();
+
+    let (readout, ()) = tokio::join!(reader.poll_card(), async {
+        station.send(0xe8, &PCARD_NUMBER.to_be_bytes()).await;
+        // The previous card was removed, and this one is announced again.
+        station.expect(0xef, &[0]).await;
+        station.send(0xe7, &SI8_NUMBER.to_be_bytes()).await;
+        station.send(0xe8, &PCARD_NUMBER.to_be_bytes()).await;
+        station.send(0xef, &block(&memory, 0)).await;
+        // The station is busy once.
+        station.expect(0xef, &[1]).await;
+        station.send_raw(&[NAK]).await;
+        station.expect(0xef, &[1]).await;
+        station.send(0xef, &block(&memory, 1)).await;
+    });
+
+    assert_eq!(readout.unwrap().punches.len(), 20);
 }
 
 #[tokio::test(start_paused = true)]
@@ -447,7 +490,7 @@ async fn receives_punches() {
     let punch = reader.poll_punch().await.unwrap();
     assert_eq!(punch.station_code, 31);
     assert_eq!(punch.card.unwrap().number, 2_071_338);
-    assert_eq!(punch.backup_address, 0x108);
+    assert_eq!(punch.backup_address, Some(0x108));
     assert_eq!(punch.punch.time.to_string(), "12:01:00.500");
     assert_eq!(
         punch.punch.day_of_week.map(chrono::Weekday::from),
@@ -456,6 +499,16 @@ async fn receives_punches() {
 
     let punch = reader.poll_punch().await.unwrap();
     assert_eq!(punch.card, None);
+
+    // Punches that are transmitted by radio have an additional bit, and might be longer.
+    let siac = [0x0f, 0x81, 0xc2, 0x91];
+    let punch = [0x02, 0x00, 0x01, 0x00, 0x09, 0x09, 0x09, 0x07, 0x07];
+    let parameters = [&[0x80, 0x2e][..], &siac, &punch].concat();
+    station.send_raw(&encode(0xd3, &parameters)).await;
+    let punch = reader.poll_punch().await.unwrap();
+    assert_eq!(punch.station_code, 46);
+    assert_eq!(punch.card.unwrap().number, 8_503_953);
+    assert_eq!(punch.backup_address, None);
 }
 
 #[test]

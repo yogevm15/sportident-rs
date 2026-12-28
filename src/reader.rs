@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::time::Duration;
 
 use serialport::{SerialPortType, UsbPortInfo};
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -20,6 +21,9 @@ const LOW_SPEED_BAUD_RATE: u32 = 4800;
 
 /// How often reading a block of a card is attempted if the transmission is disturbed.
 const BLOCK_READ_ATTEMPTS: usize = 3;
+
+/// How long to wait before a rejected command is repeated.
+const REJECTION_DELAY: Duration = Duration::from_millis(100);
 
 /// A connection to a SPORTident station.
 ///
@@ -178,7 +182,7 @@ impl<T: AsyncRead + AsyncWrite + Unpin> Reader<T> {
     async fn poll_card_content<C: CardContent>(&mut self) -> Result<C> {
         let card = self.wait_for_card().await?;
         let memory = self.read_card::<C>(card).await?;
-        Ok(C::decode(&memory)?)
+        Ok(C::decode(&memory))
     }
 
     async fn wait_for_card(&mut self) -> Result<Card> {
@@ -186,7 +190,10 @@ impl<T: AsyncRead + AsyncWrite + Unpin> Reader<T> {
         if !protocol.contains(ProtocolConfiguration::EXTENDED_PROTOCOL) {
             return Err(Error::NotExtendedProtocolMode);
         }
-        if self.system_configuration.mode != StationMode::Readout {
+        if !matches!(
+            self.system_configuration.mode,
+            StationMode::Readout | StationMode::BeaconReadout
+        ) {
             return Err(Error::NotReadoutMode);
         }
         // According to the programmer's guide, cards are only announced if handshake is enabled. If
@@ -233,6 +240,13 @@ impl<T: AsyncRead + AsyncWrite + Unpin> Reader<T> {
                 Err(Error::Timeout | Error::DecoderError(_)) if attempt < BLOCK_READ_ATTEMPTS => {
                     attempt += 1;
                 }
+                // The station might only be busy. If it says that the card is gone, the next attempt
+                // will notice.
+                Err(Error::CommandRejected) if attempt < BLOCK_READ_ATTEMPTS => {
+                    attempt += 1;
+                    tokio::time::sleep(REJECTION_DELAY).await;
+                }
+                Err(Error::CommandRejected) => return Err(Error::CardRemovedWhileReadingData),
                 result => return result,
             }
         }
@@ -249,18 +263,19 @@ impl<T: AsyncRead + AsyncWrite + Unpin> Reader<T> {
             .request(command, |message| match message {
                 // Others are late responses to requests that were given up.
                 Message::CardBlock { number, data } if number == block_number => Some(Ok(data)),
-                Message::CardRemoved => Some(Err(Error::CardRemovedWhileReadingData)),
-                Message::CardInserted(card) => {
-                    *pending_card = Some(card);
+                // This might still be about the previous card.
+                Message::CardRemoved(number)
+                    if number.is_none_or(|number| card.has_si_number(number)) =>
+                {
+                    Some(Err(Error::CardRemovedWhileReadingData))
+                }
+                Message::CardInserted(inserted_card) if inserted_card != card => {
+                    *pending_card = Some(inserted_card);
                     Some(Err(Error::CardRemovedWhileReadingData))
                 }
                 _ => None,
             })
             .await
-            .map_err(|error| match error {
-                Error::CommandRejected => Error::CardRemovedWhileReadingData,
-                error => error,
-            })
     }
 }
 

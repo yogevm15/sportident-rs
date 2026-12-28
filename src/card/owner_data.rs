@@ -3,8 +3,7 @@ use std::ops::Range;
 
 use crate::card::memory::{CardContent, CardMemory};
 use crate::card::CardType;
-use crate::error::DecoderError;
-use crate::protocol::Block;
+use crate::protocol::{Block, BLOCK_SIZE};
 
 /// The personal data of a card's owner.
 ///
@@ -25,30 +24,68 @@ pub struct CardOwnerData {
     pub country: Option<String>,
 }
 
-impl CardContent for CardOwnerData {
-    fn required_blocks(card_type: CardType, _first_block: &Block) -> BTreeSet<u8> {
+/// How a card stores the data of its owner.
+enum Layout {
+    /// The card does not contain any.
+    None,
+    /// The first fields of a semicolon separated list.
+    List {
+        range: Range<usize>,
+        field_count: usize,
+    },
+    /// Each field has a fixed position.
+    Si6,
+}
+
+impl Layout {
+    const fn new(card_type: CardType) -> Self {
         match card_type {
-            CardType::Si5 | CardType::Si9 | CardType::TCard | CardType::FCard => BTreeSet::new(),
-            CardType::Si6
-            | CardType::Si6Star
-            | CardType::Si8
-            | CardType::Si10
-            | CardType::Si11
-            | CardType::Siac
-            | CardType::PunchCard => BTreeSet::from([1]),
+            CardType::Si5 | CardType::TCard | CardType::FCard => Self::None,
+            CardType::Si6 | CardType::Si6Star => Self::Si6,
+            CardType::Si8 => Self::List {
+                range: 32..136,
+                field_count: 2,
+            },
+            CardType::Si9 => Self::List {
+                range: 32..56,
+                field_count: 2,
+            },
+            CardType::Si10 | CardType::Si11 | CardType::Siac | CardType::PunchCard => Self::List {
+                range: 32..160,
+                field_count: 11,
+            },
+        }
+    }
+}
+
+impl CardContent for CardOwnerData {
+    fn required_blocks(card_type: CardType, first_block: &Block) -> BTreeSet<u8> {
+        let is_first_block_sufficient = match Layout::new(card_type) {
+            Layout::None => true,
+            Layout::Si6 => false,
+            Layout::List { range, field_count } => {
+                let list = &first_block[range.start..range.end.min(BLOCK_SIZE)];
+                range.end <= BLOCK_SIZE
+                    || used_part(list, true).len() < list.len()
+                    || list.split(|&byte| byte == b';').count() > field_count
+            }
+        };
+
+        if is_first_block_sufficient {
+            BTreeSet::new()
+        } else {
+            BTreeSet::from([1])
         }
     }
 
-    fn decode(memory: &CardMemory) -> Result<Self, DecoderError> {
-        Ok(match memory.card.card_type {
-            CardType::Si5 | CardType::TCard | CardType::FCard => Self::default(),
-            CardType::Si6 | CardType::Si6Star => Self::from_fixed_fields(memory.bytes()),
-            CardType::Si8 => Self::from_list(&memory.bytes()[32..136], 2),
-            CardType::Si9 => Self::from_list(&memory.bytes()[32..56], 2),
-            CardType::Si10 | CardType::Si11 | CardType::Siac | CardType::PunchCard => {
-                Self::from_list(&memory.bytes()[32..160], 11)
+    fn decode(memory: &CardMemory) -> Self {
+        match Layout::new(memory.card.card_type) {
+            Layout::None => Self::default(),
+            Layout::Si6 => Self::from_fixed_fields(memory.bytes()),
+            Layout::List { range, field_count } => {
+                Self::from_list(&memory.bytes()[range], field_count)
             }
-        })
+        }
     }
 }
 
@@ -119,15 +156,32 @@ fn used_part(field: &[u8], is_terminated: bool) -> &[u8] {
     &field[..end.unwrap_or(field.len())]
 }
 
-/// Decodes UTF-8 or, as cards don't reliably tell their character set, ISO 8859-1.
+/// Decodes UTF-8 or one of the single byte character sets, as cards don't reliably tell which one.
 fn decode_text(text: &[u8]) -> String {
     std::str::from_utf8(text)
         .map_or_else(
-            |_| text.iter().copied().map(char::from).collect(),
+            |_| text.iter().copied().map(decode_character).collect(),
             ToString::to_string,
         )
         .trim_matches(' ')
         .to_string()
+}
+
+/// Decodes ISO 8859-1 as well as the letters of code page 437 which it does not use.
+///
+/// Only the "ß" of code page 437 is not supported, because it would be an "á" in ISO 8859-1.
+fn decode_character(byte: u8) -> char {
+    const CODE_PAGE_437_FROM_80: [char; 27] = [
+        'Ç', 'ü', 'é', 'â', 'ä', 'à', 'å', 'ç', 'ê', 'ë', 'è', 'ï', 'î', 'ì', 'Ä', 'Å', 'É', 'æ',
+        'Æ', 'ô', 'ö', 'ò', 'û', 'ù', 'ÿ', 'Ö', 'Ü',
+    ];
+    const CODE_PAGE_437_FROM_A0: [char; 6] = ['á', 'í', 'ó', 'ú', 'ñ', 'Ñ'];
+
+    match byte {
+        0x80..=0x9a => CODE_PAGE_437_FROM_80[usize::from(byte - 0x80)],
+        0xa0..=0xa5 => CODE_PAGE_437_FROM_A0[usize::from(byte - 0xa0)],
+        _ => char::from(byte),
+    }
 }
 
 #[cfg(test)]
@@ -168,5 +222,6 @@ mod tests {
         assert_eq!(names(b"J\xfcrgen;M\xfcller;"), pair("Jürgen", "Müller"));
         assert_eq!(names(b"Beno\xeet;Ma\xeetre;"), pair("Benoît", "Maître"));
         assert_eq!(names(b"Test\xee;Doe\xee"), pair("Testî", "Doe"));
+        assert_eq!(names(b"J\x81rgen;Pe\xa4a\x9a;"), pair("Jürgen", "PeñaÜ"));
     }
 }

@@ -22,7 +22,7 @@ pub struct SystemConfiguration {
     /// When the battery was changed, if known.
     pub battery_date: Option<NaiveDate>,
     /// The capacity of a new battery.
-    pub battery_capacity_milliampere_hour: u16,
+    pub battery_capacity_milliampere_hour: u32,
     /// The address of the first unused byte in the backup memory.
     pub backup_pointer: u32,
     /// The blocks of SI-Card6 which the station sends if it sends out card data on its own.
@@ -200,13 +200,16 @@ impl SystemConfiguration {
         let used_battery_capacity = u32::from_be_bytes([0, data[0x35], data[0x36], data[0x37]]);
 
         Self {
-            serial_number: u32::from_le_bytes([data[0x00], data[0x01], data[0x02], data[0x03]]),
+            serial_number: u32::from_be_bytes([data[0x00], data[0x01], data[0x02], data[0x03]]),
             firmware: [data[0x05], data[0x06], data[0x07]],
             build_date: decode_date([data[0x08], data[0x09], data[0x0a]]),
             model: u16::from_be_bytes([data[0x0b], data[0x0c]]).into(),
             mem_kilobytes: data[0x0d],
             battery_date: decode_date([data[0x15], data[0x16], data[0x17]]),
-            battery_capacity_milliampere_hour: u16::from_be_bytes([data[0x19], data[0x1a]]),
+            // It is stored in milliampere seconds.
+            battery_capacity_milliampere_hour: u32::from_be_bytes([
+                data[0x18], data[0x19], data[0x1a], data[0x1b],
+            ]) / 3600,
             backup_pointer: u32::from_be_bytes([data[0x1c], data[0x1d], data[0x21], data[0x22]]),
             si6_card_blocks: Si6CardBlocks::from_bits_retain(data[0x33]),
             srr_channel: data[0x34].into(),
@@ -245,6 +248,7 @@ mod tests {
     fn decodes_multi_byte_values() {
         let mut data = [0; 128];
         data[0x08..0x0d].copy_from_slice(&[18, 10, 15, 0x91, 0x97]);
+        data[0x18..0x1c].copy_from_slice(&[0x00, 0x36, 0xee, 0x80]);
         data[0x1c..0x23].copy_from_slice(&[0x00, 0x01, 9, 9, 9, 0x02, 0x03]);
         data[0x35..0x38].copy_from_slice(&[0x12, 0x34, 0x56]);
         data[0x50..0x52].copy_from_slice(&[0xb0, 0x00]);
@@ -258,6 +262,7 @@ mod tests {
             NaiveDate::from_ymd_opt(2018, 10, 15)
         );
         assert_eq!(configuration.model, Model::BSM7RS232);
+        assert_eq!(configuration.battery_capacity_milliampere_hour, 1000);
         assert_eq!(configuration.backup_pointer, 0x0001_0203);
         let used = configuration.used_battery_capacity_percentage;
         assert!((used - 33.143).abs() < 0.001, "{used}");
@@ -284,7 +289,7 @@ mod tests {
 
         let configuration = SystemConfiguration::decode(&data);
 
-        assert_eq!(configuration.serial_number, 0x0302_0100);
+        assert_eq!(configuration.serial_number, 0x0001_0203);
         assert_eq!(configuration.firmware, [5, 6, 7]);
         assert_eq!(
             configuration.build_date,
@@ -296,7 +301,10 @@ mod tests {
             configuration.battery_date,
             NaiveDate::from_ymd_opt(2021, 11, 12)
         );
-        assert_eq!(configuration.battery_capacity_milliampere_hour, 0x191a);
+        assert_eq!(
+            configuration.battery_capacity_milliampere_hour,
+            0x1819_1a1b / 3600
+        );
         assert_eq!(configuration.backup_pointer, 0x1c1d_2122);
         assert_eq!(configuration.si6_card_blocks.bits(), 0x33);
         assert_eq!(configuration.srr_channel, SrrChannel::Unknown(0x34));

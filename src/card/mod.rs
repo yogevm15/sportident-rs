@@ -104,6 +104,11 @@ impl Card {
         }
     }
 
+    /// Whether a number, as it is transmitted by the station, belongs to this card.
+    pub(crate) fn has_si_number(self, si_number: u32) -> bool {
+        self == Self::from_si6_number(si_number) || Self::from_si_number(si_number) == Ok(self)
+    }
+
     /// Decodes the number of a card which the station identified as an SI-Card6.
     pub(crate) const fn from_si6_number(si_number: u32) -> Self {
         let number = si_number & 0x00ff_ffff;

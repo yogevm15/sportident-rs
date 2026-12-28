@@ -7,6 +7,7 @@
 use std::fmt::Write;
 use std::time::Duration;
 
+use chrono::NaiveTime;
 use sportident::{CardOwnerData, CardReadout, DayOfWeek, Reader, WeekCounter};
 use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
 
@@ -17,6 +18,7 @@ pub const ACK: u8 = 0x06;
 pub const HANDSHAKE: u8 = 0b101;
 pub const AUTO_SEND: u8 = 0b011;
 pub const READOUT: u8 = 0x05;
+pub const BEACON_READOUT: u8 = 0x15;
 pub const CONTROL: u8 = 0x02;
 
 pub struct Station {
@@ -106,11 +108,15 @@ impl Station {
 
 /// Encodes a message from the station with the code number 31.
 pub fn message(command: u8, data: &[u8]) -> Vec<u8> {
-    let parameters = [&[0, 31], data].concat();
+    encode(command, &[&[0, 31], data].concat())
+}
+
+/// Encodes a message whose parameters include the code number of the station.
+pub fn encode(command: u8, parameters: &[u8]) -> Vec<u8> {
     let length = u8::try_from(parameters.len()).unwrap();
     let start = [0x02, command, length];
-    let end = crc(command, &parameters);
-    [&start, parameters.as_slice(), &end, &[0x03]].concat()
+    let end = crc(command, parameters);
+    [&start, parameters, &end, &[0x03]].concat()
 }
 
 /// The system memory, preceded by its address.
@@ -169,19 +175,23 @@ pub fn format_readout(readout: &CardReadout) -> String {
         "number: {}\ntype: {:?}\n",
         readout.card_number, readout.card_type
     );
-    let mut line = |name, time, day: Option<DayOfWeek>, week: Option<WeekCounter>, code| {
-        write!(text, "{name}: {time}").unwrap();
-        if let Some(day) = day {
-            write!(text, " {}", chrono::Weekday::from(day)).unwrap();
-        }
-        if let Some(week) = week {
-            write!(text, " week {}", week as u8 + 1).unwrap();
-        }
-        if let Some(code) = code {
-            write!(text, " code {code}").unwrap();
-        }
-        text.push('\n');
-    };
+    let mut line =
+        |name, time: Option<NaiveTime>, day: Option<DayOfWeek>, week: Option<WeekCounter>, code| {
+            write!(text, "{name}:").unwrap();
+            if let Some(time) = time {
+                write!(text, " {time}").unwrap();
+            }
+            if let Some(day) = day {
+                write!(text, " {}", chrono::Weekday::from(day)).unwrap();
+            }
+            if let Some(week) = week {
+                write!(text, " week {}", week as u8 + 1).unwrap();
+            }
+            if let Some(code) = code {
+                write!(text, " code {code}").unwrap();
+            }
+            text.push('\n');
+        };
 
     if let Some(check) = &readout.check {
         let code = Some(check.code);
@@ -213,9 +223,6 @@ pub fn format_readout(readout: &CardReadout) -> String {
             punch.week_counter,
             code,
         );
-    }
-    for code in &readout.untimed_punches {
-        writeln!(text, "untimed punch: code {code}").unwrap();
     }
     text
 }

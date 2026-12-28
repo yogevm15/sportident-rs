@@ -2,6 +2,7 @@
 
 mod common;
 
+use chrono::NaiveTime;
 use common::{format_owner_data, format_readout, Fixture, Station, BLOCK_SIZE};
 use sportident::{CardOwnerData, CardType, StartOrFinishPunch};
 
@@ -9,7 +10,7 @@ const EMPTY: u8 = 0xee;
 
 /// The memory of real cards. The contact details of their owners were replaced.
 macro_rules! fixtures {
-    ($($card:ident: $number:literal, $blocks:tt { readouts: [$($readout:ident)*], owners: [$($owner:ident)*] })*) => {
+    ($($card:ident: $number:literal { readouts: [$($readout:ident)*], owners: [$($owner:ident $blocks:tt)*] })*) => {
         $(mod $card {
             $(#[tokio::test(start_paused = true)]
             async fn $readout() {
@@ -27,26 +28,26 @@ macro_rules! fixtures {
 }
 
 fixtures! {
-    si8: 0x021f_9b2a, [0, 1] {
+    si8: 0x021f_9b2a {
         readouts: [empty full half_full only_finish only_start start_finish sub_second],
-        owners: [empty_owner_data normal_owner_data full_owner_data]
+        owners: [empty_owner_data [0] normal_owner_data [0] full_owner_data [0]]
     }
-    si10: 0x0f6b_e404, [0, 1] {
+    si10: 0x0f6b_e404 {
         readouts: [empty full half_full only_finish only_start start_finish sub_second],
-        owners: [empty_owner_data normal_owner_data full_owner_data]
+        owners: [empty_owner_data [0] normal_owner_data [0] full_owner_data [0, 1]]
     }
-    siac: 0x0f81_c291, [0, 1] {
+    siac: 0x0f81_c291 {
         readouts: [empty full half_full only_finish only_start start_finish sub_second],
-        owners: [empty_owner_data normal_owner_data full_owner_data]
+        owners: [empty_owner_data [0] normal_owner_data [0] full_owner_data [0, 1]]
     }
-    pcard: 0x0446_cc05, [0, 1] {
+    pcard: 0x0446_cc05 {
         readouts: [empty full half_full only_finish only_start start_finish],
         owners: []
     }
     // The other pCard.
-    pcard2: 0x0446_cc03, [0, 1] {
+    pcard2: 0x0446_cc03 {
         readouts: [sub_second],
-        owners: [empty_owner_data normal_owner_data full_owner_data]
+        owners: [empty_owner_data [0] normal_owner_data [0] full_owner_data [0, 1]]
     }
 }
 
@@ -73,6 +74,10 @@ async fn check_owner_data(number: u32, blocks: &[u8], fixture: &str) {
 
     assert_eq!(format_owner_data(&owner.unwrap()), fixture.expected);
     assert_eq!(requests, blocks);
+}
+
+fn time(time: &str) -> Option<NaiveTime> {
+    Some(time.parse().unwrap())
 }
 
 /// Writes data into the memory of an otherwise empty card.
@@ -147,7 +152,7 @@ async fn si9() {
     assert_eq!(readout.card_number, 1_234_567);
     assert_eq!(readout.punches.len(), 19);
     assert_eq!(readout.punches[18].code, 49);
-    assert_eq!(readout.punches[18].time.to_string(), "00:04:34");
+    assert_eq!(readout.punches[18].time, time("00:04:34"));
     assert_eq!(owner.first_name, "Jane");
     assert_eq!(owner.last_name, "Doe");
     assert_eq!(requests, [0, 1]);
@@ -181,15 +186,15 @@ async fn si5() {
     assert_eq!(readout.card_type, CardType::Si5);
     assert_eq!(readout.card_number, 212_345);
     let start = readout.start.unwrap();
-    assert_eq!(start.time().to_string(), "00:01:00");
+    assert_eq!(start.time(), time("00:01:00"));
     assert_eq!(start.day_of_week(), None);
     assert_eq!(start.code(), None);
-    assert_eq!(readout.finish.unwrap().time().to_string(), "01:00:00");
+    assert_eq!(readout.finish.unwrap().time(), time("01:00:00"));
     assert_eq!(readout.check, None);
     let codes: Vec<u16> = readout.punches.iter().map(|punch| punch.code).collect();
-    assert_eq!(codes, Vec::from_iter(101..=130));
-    assert_eq!(readout.punches[29].time.to_string(), "00:04:45");
-    assert_eq!(readout.untimed_punches, [131, 132]);
+    assert_eq!(codes, Vec::from_iter(101..=132));
+    assert_eq!(readout.punches[29].time, time("00:04:45"));
+    assert_eq!(readout.punches[30].time, None);
     assert_eq!(owner, CardOwnerData::default());
     assert_eq!(requests, [0]);
 }
@@ -269,7 +274,7 @@ async fn si6_star() {
 #[tokio::test(start_paused = true)]
 async fn invalid_punch_counts() {
     for (command, number, number_offset, count_offset, max_punches) in [
-        (0xe5, 0x0000_0101, 4, 23, 30),
+        (0xe5, 0x0000_0101, 4, 23, 36),
         (0xe6, 0x0007_a121, 11, 18, 192),
         (0xe8, 0x021f_9b2a, 25, 22, 30),
         (0xe8, 0x0112_d687, 25, 22, 50),
@@ -295,8 +300,6 @@ async fn invalid_punch_counts() {
 
         let readout = readout.unwrap();
         assert_eq!(readout.punches.len(), max_punches, "{number:#x}");
-        let untimed_punches = if command == 0xe5 { 6 } else { 0 };
-        assert_eq!(readout.untimed_punches.len(), untimed_punches);
     }
 }
 
@@ -312,7 +315,7 @@ async fn si5_without_punches() {
         );
 
         let readout = readout.unwrap();
-        assert_eq!((readout.punches, readout.untimed_punches), (vec![], vec![]));
+        assert_eq!(readout.punches, []);
         assert_eq!((readout.start, readout.finish), (None, None));
     }
 }
@@ -335,8 +338,46 @@ async fn start_and_finish_variants() {
     let readout = readout.unwrap();
     let start = readout.start.unwrap();
     assert!(matches!(start, StartOrFinishPunch::SubSecond(_)));
-    assert_eq!(start.time().to_string(), "00:00:01.500");
+    assert_eq!(start.time(), time("00:00:01.500"));
     let finish = readout.finish.unwrap();
     assert!(matches!(finish, StartOrFinishPunch::Normal(_)));
     assert_eq!(finish.code(), Some(257));
+}
+
+#[tokio::test(start_paused = true)]
+async fn invalid_times_do_not_prevent_reading_a_card() {
+    let memory = memory(&[
+        (8, &[0xff; 4]),
+        (12, &[0; 4]),
+        (16, &[0x02, 3, 0xf0, 0x00]),
+        (22, &[4]),
+        (24, &[0x01, 0x12, 0xd6, 0x87]),
+        // The second one has an invalid time, and the third one has none.
+        (
+            56,
+            &[0x02, 31, 0, 1, 0x02, 32, 0xf0, 0, 0x35, 110, 0xee, 0xee],
+        ),
+        (68, &[0x02, 33, 0, 9]),
+    ]);
+    let (mut reader, mut station) = Station::readout().await;
+
+    let (readout, _) = tokio::join!(
+        reader.poll_card(),
+        station.serve(0xe8, 0x0112_d687, &memory)
+    );
+
+    let readout = readout.unwrap();
+    assert_eq!((readout.check, readout.start), (None, None));
+    let finish = readout.finish.unwrap();
+    assert_eq!((finish.code(), finish.time()), (Some(3), None));
+    let punches: Vec<_> = readout.punches.iter().map(|p| (p.code, p.time)).collect();
+    assert_eq!(
+        punches,
+        [
+            (31, time("00:00:01")),
+            (32, None),
+            (110, None),
+            (33, time("00:00:09"))
+        ]
+    );
 }

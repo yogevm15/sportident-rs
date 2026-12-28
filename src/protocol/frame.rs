@@ -1,5 +1,7 @@
 //! Splits the received bytes into messages: `STX command length parameters CRC1 CRC0 ETX`.
 
+use std::ops::Range;
+
 use crate::error::DecoderError;
 use crate::protocol::crc::crc;
 
@@ -92,7 +94,13 @@ impl Decoder {
                 // The length can't be trusted, so the next message might already have started.
                 self.discard_until_start();
             } else {
-                self.buffer.drain(..length);
+                // If the checksum is wrong, noise might have been taken for the start of a message, and
+                // the actual message is a part of this one.
+                let contained_message = match result {
+                    Ok(_) => None,
+                    Err(_) => self.find_message(1..length),
+                };
+                self.buffer.drain(..contained_message.unwrap_or(length));
             }
             return Some(result.map(Received::Message));
         }
@@ -102,13 +110,18 @@ impl Decoder {
     ///
     /// Only complete messages are kept, as the others will not be completed either.
     pub fn discard_incomplete(&mut self) {
-        let next_message = (1..self.buffer.len()).find(|&start| {
-            let bytes = &self.buffer[start..];
-            bytes[0] == STX && matches!(decode_at_start(bytes), Some((_, Ok(_))))
-        });
+        let next_message = self.find_message(1..self.buffer.len());
         self.buffer
             .drain(..next_message.unwrap_or(self.buffer.len()));
         self.is_disturbed = false;
+    }
+
+    /// Finds the first position in the range at which a complete and valid message starts.
+    fn find_message(&self, mut range: Range<usize>) -> Option<usize> {
+        range.find(|&start| {
+            let bytes = &self.buffer[start..];
+            bytes[0] == STX && matches!(decode_at_start(bytes), Some((_, Ok(_))))
+        })
     }
 
     /// Tells that nothing was received for a while, so that the next byte starts a new message.
@@ -233,6 +246,20 @@ mod tests {
             Some(Err(DecoderError::InvalidChecksum { .. }))
         ));
         assert_eq!(decoder.next(), Some(Ok(frame(0xf0, &[0, 1, 0x4d]))));
+    }
+
+    #[test]
+    fn finds_message_after_noise_with_plausible_length() {
+        let card_inserted = message(0xe8, &[0, 31, 0x0f, 0x81, 0xc2, 0x91]);
+        let mut decoder = decoder(&[&[STX, 0xe8, 0x09], &card_inserted]);
+        assert!(matches!(
+            decoder.next(),
+            Some(Err(DecoderError::InvalidChecksum { .. }))
+        ));
+        assert_eq!(
+            decoder.next(),
+            Some(Ok(frame(0xe8, &[0, 31, 0x0f, 0x81, 0xc2, 0x91])))
+        );
     }
 
     #[test]
