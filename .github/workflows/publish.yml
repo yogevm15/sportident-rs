@@ -14,13 +14,12 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     environment: prod
+    # The workflow is also triggered by failed checks, and by the ones of pull requests.
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
 
     steps:
-      - name: Install dependencies
-        run: |
-          sudo sed -i 's/azure.archive.ubuntu.com/archive.ubuntu.com/' /etc/apt/sources.list
-          sudo apt-get -qq update
-          sudo apt install -qq -y libudev-dev
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
       - name: Publish new release
         run: cargo publish --token ${{ secrets.CRATES_IO_TOKEN }}

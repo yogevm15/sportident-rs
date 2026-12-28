@@ -1,17 +1,24 @@
-use sportident::Reader;
+//! Prints the owners of all inserted cards.
+//!
+//! Finds the station automatically, unless its serial port is given as an argument.
+
+use sportident::{Error, Reader};
 
 #[tokio::main]
-async fn main() {
-    let mut reader = Reader::auto_connect().await.expect("failed to connect");
+async fn main() -> Result<(), Error> {
+    let mut reader = match std::env::args().nth(1) {
+        Some(path) => Reader::connect(path).await?,
+        None => Reader::auto_connect().await?,
+    };
 
     loop {
-        let card_data = reader.poll_owner_data().await.expect("failed to poll card");
-
-        println!("{:?}", card_data);
-
-        reader
-            .beep_until_card_removed()
-            .await
-            .expect("failed to beep");
+        match reader.poll_owner_data().await {
+            Ok(owner) => {
+                println!("{owner:#?}");
+                reader.beep_until_card_removed().await?;
+            }
+            Err(error) if error.is_recoverable() => eprintln!("{error}, please insert it again"),
+            Err(error) => return Err(error),
+        }
     }
 }

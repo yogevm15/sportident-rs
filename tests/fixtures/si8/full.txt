@@ -1,0 +1,46 @@
+# block 0
+05760c87eaeaeaea1a01a3422a01a3441a01a37b00431e42021f9b2a0cffcbfe
+416c6963653b536d6974683b414c4943453b0000000000000000000000000000
+0000000000000000000000000000000000000000000000000000000000000000
+0000000000000000000000000000000000000000000000000000000000000000
+# block 1
+00000000000000002a3fa34d2a43a34e2a3fa34f2a43a34f2a3fa3502a43a351
+2a3fa3512a43a3522a3fa3522a43a3532a3fa3532a43a3542a3fa3542a43a355
+2a3fa3562a43a3562a3fa3572a43a3582a3fa3592a43a3592a3fa35a2a43a35a
+2a3fa35b2a43a35c2a3fa35d2a43a35e2a3fa35e2a43a35f2a3fa35f2a43a360
+---
+number: 2071338
+type: Si8
+check: 11:36:34 Fri week 2 code 1
+start: 11:36:36 Fri week 3 code 1
+finish: 11:37:31 Fri week 2 code 1
+punch: 11:36:45 Fri week 3 code 63
+punch: 11:36:46 Fri week 3 code 67
+punch: 11:36:47 Fri week 3 code 63
+punch: 11:36:47 Fri week 3 code 67
+punch: 11:36:48 Fri week 3 code 63
+punch: 11:36:49 Fri week 3 code 67
+punch: 11:36:49 Fri week 3 code 63
+punch: 11:36:50 Fri week 3 code 67
+punch: 11:36:50 Fri week 3 code 63
+punch: 11:36:51 Fri week 3 code 67
+punch: 11:36:51 Fri week 3 code 63
+punch: 11:36:52 Fri week 3 code 67
+punch: 11:36:52 Fri week 3 code 63
+punch: 11:36:53 Fri week 3 code 67
+punch: 11:36:54 Fri week 3 code 63
+punch: 11:36:54 Fri week 3 code 67
+punch: 11:36:55 Fri week 3 code 63
+punch: 11:36:56 Fri week 3 code 67
+punch: 11:36:57 Fri week 3 code 63
+punch: 11:36:57 Fri week 3 code 67
+punch: 11:36:58 Fri week 3 code 63
+punch: 11:36:58 Fri week 3 code 67
+punch: 11:36:59 Fri week 3 code 63
+punch: 11:37:00 Fri week 3 code 67
+punch: 11:37:01 Fri week 3 code 63
+punch: 11:37:02 Fri week 3 code 67
+punch: 11:37:02 Fri week 3 code 63
+punch: 11:37:03 Fri week 3 code 67
+punch: 11:37:03 Fri week 3 code 63
+punch: 11:37:04 Fri week 3 code 67
